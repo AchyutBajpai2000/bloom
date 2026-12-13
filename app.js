@@ -29,7 +29,7 @@ const PELVIC = [
 const TRIGGERS = ['Gluten', 'Dairy', 'Caffeine', 'Alcohol', 'Red meat', 'Added sugar', 'Fried food', 'Soy'];
 const GOODS = ['Leafy greens', 'Oily fish', 'Berries', 'Turmeric / ginger', 'Whole grains', 'Nuts & seeds'];
 const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
-const ROOM_COLORS = ['#f5c400', '#ffb4a6', '#9ed9f0', '#b9e4a8', '#d8b8f0', '#ffd27a'];
+const ROOM_COLORS = ['#ffc6d5', '#ffd9bf', '#dccdfb', '#c9ead8', '#ffe6a6', '#f6c4ea'];
 
 const blank = () => ({ rooms: [], meds: [], settings: { sleepGoal: 8, bedGoal: '23:00', wakeGoal: '07:00', sleepDays: 7, waterGoal: 8, myName: '' }, days: {} });
 let S;
@@ -132,7 +132,11 @@ function renderToday() {
   $('#nextDay').disabled = cur >= t;
 
   const p = progress(cur);
-  $('#ringRow').innerHTML = CATS.map(c => `<a class="ring" href="#card-${c.id}">${c.label}<div class="bar"><i style="width:${Math.round(p[c.id] * 100)}%;background:${c.color}"></i></div></a>`).join('');
+  const h = new Date().getHours();
+  $('#greet').textContent = `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}${S.settings.myName ? ', ' + S.settings.myName : ''}. Be gentle with yourself today.`;
+  $('#ringRow').innerHTML = CATS.map(c => `<a class="ring" href="#card-${c.id}">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" class="track"/><circle cx="20" cy="20" r="16" pathLength="100" class="val" style="stroke:${c.color};stroke-dashoffset:${100 - Math.round(p[c.id] * 100)}"/></svg>
+    <span>${c.label}</span><b>${Math.round(p[c.id] * 100)}%</b></a>`).join('');
 
   const head = id => { const c = CATS.find(x => x.id === id); return `<h2><span class="dot" style="background:${c.color}"></span>${c.label}</h2>`; };
   const checks = (list, sel, cat) => `<ul class="checks">${list.map(x => `<li><label><input type="checkbox" data-cat="${cat}" value="${x.id}" ${sel.includes(x.id) ? 'checked' : ''}><div><b>${esc(x.name)}</b><span>${esc(x.how)}</span></div></label></li>`).join('')}</ul>`;
@@ -232,7 +236,10 @@ $('#dayCards').addEventListener('change', e => {
   else if (t.dataset.meal) { updateDay(d => d.diet.meals[t.dataset.meal] = t.value); renderRingsOnly(); }
 });
 $('#dayCards').addEventListener('input', e => { if (e.target.id === 'notes') updateDay(d => d.notes = e.target.value); });
-function renderRingsOnly() { const p = progress(cur); document.querySelectorAll('#ringRow .ring i').forEach((i, k) => i.style.width = Math.round(p[CATS[k].id] * 100) + '%'); }
+function renderRingsOnly() {
+  const p = progress(cur);
+  document.querySelectorAll('#ringRow .ring').forEach((r, k) => { const v = Math.round(p[CATS[k].id] * 100); r.querySelector('.val').style.strokeDashoffset = 100 - v; r.querySelector('b').textContent = v + '%'; });
+}
 function toggle(arr, v, on) { const i = arr.indexOf(v); if (on === undefined) on = i < 0; if (on && i < 0) arr.push(v); if (!on && i >= 0) arr.splice(i, 1); }
 $('#prevDay').onclick = () => { cur = addDays(cur, -1); renderToday(); };
 $('#nextDay').onclick = () => { if (cur < todayStr()) { cur = addDays(cur, 1); renderToday(); } };

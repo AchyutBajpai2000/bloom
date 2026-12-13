@@ -3,7 +3,7 @@
   "short_name": "Bloom",
   "start_url": "./#today",
   "display": "standalone",
-  "background_color": "#fffdf7",
-  "theme_color": "#1d1420",
+  "background_color": "#fff6f8",
+  "theme_color": "#fde8ee",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }
