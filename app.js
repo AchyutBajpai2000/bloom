@@ -31,7 +31,7 @@ const GOODS = ['Leafy greens', 'Oily fish', 'Berries', 'Turmeric / ginger', 'Who
 const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
 const ROOM_COLORS = ['#f5c400', '#ffb4a6', '#9ed9f0', '#b9e4a8', '#d8b8f0', '#ffd27a'];
 
-const blank = () => ({ rooms: [], meds: [], settings: { sleepGoal: 8, waterGoal: 8, myName: '' }, days: {} });
+const blank = () => ({ rooms: [], meds: [], settings: { sleepGoal: 8, bedGoal: '23:00', wakeGoal: '07:00', sleepDays: 7, waterGoal: 8, myName: '' }, days: {} });
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
 S.settings = Object.assign(blank().settings, S.settings);
@@ -48,11 +48,48 @@ const todayStr = () => ymd(new Date());
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
 
+/* ── sleep maths ──
+   A night is stored on the date you woke up. Clock times are placed on an axis that starts at
+   noon, so a night that crosses midnight is one continuous stretch. */
+const toMin = t => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const axis = m => (m - 720 + 1440) % 1440;
+function span(bed, wake) {
+  const b = toMin(bed), w = toMin(wake);
+  if (b == null || w == null) return null;
+  const s = axis(b); let e = axis(w); if (e <= s) e += 1440;
+  return { s, e, mins: e - s };
+}
+const targetSpan = () => span(S.settings.bedGoal, S.settings.wakeGoal);
+const fmtDur = mins => `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`;
+function sleepHours(d) {
+  const sp = span(d.sleep?.bed, d.sleep?.wake);
+  if (sp) return sp.mins / 60;
+  return d.sleep?.hours ? +d.sleep.hours : 0;   // older entries only had hours
+}
+// One night's score, 0..1: half timing (how much of your target window you were asleep for),
+// half duration (hours slept against your goal).
+function nightScore(d) {
+  const hrs = sleepHours(d); if (!hrs) return null;
+  const sp = span(d.sleep.bed, d.sleep.wake), tg = targetSpan();
+  const duration = Math.min(1, hrs / S.settings.sleepGoal);
+  const overlap = sp && tg ? Math.max(0, Math.min(sp.e, tg.e) - Math.max(sp.s, tg.s)) / tg.mins : null;
+  return { hrs, duration, overlap, score: overlap == null ? duration : (overlap + duration) / 2 };
+}
+// Rating over the last n days, ending on `end`
+function sleepRating(end, n) {
+  const nights = [];
+  for (let i = n - 1; i >= 0; i--) { const s = addDays(end, -i); const d = S.days[s]; const sc = d && nightScore(day(s)); nights.push({ s, d: d && day(s), sc }); }
+  const logged = nights.filter(x => x.sc);
+  const avg = k => { const v = logged.map(x => x.sc[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  return { nights, logged: logged.length, score: avg('score'), overlap: avg('overlap'), duration: avg('duration'), hrs: avg('hrs') };
+}
+const scoreWord = x => x >= .85 ? 'Great' : x >= .7 ? 'Good' : x >= .5 ? 'Fair' : 'Poor';
+
 function day(s, create) {
   let d = S.days[s];
   if (!d && create) d = S.days[s] = {};
   d = d || {};
-  d.sleep ??= { hours: '', quality: '' }; d.water ??= 0;
+  d.sleep ??= { bed: '', wake: '', hours: '', quality: '' }; d.medTimes ??= {}; d.water ??= 0;
   d.diet ??= { meals: {}, triggers: [], goods: [] };
   d.ground ??= []; d.pelvic ??= []; d.meds ??= []; d.pain ??= null; d.notes ??= '';
   return d;
@@ -63,7 +100,7 @@ function progress(s) {
   const dd = day(s);
   const meals = Object.values(dd.diet.meals).filter(v => v && v.trim()).length;
   return {
-    sleep: dd.sleep.hours ? Math.min(1, dd.sleep.hours / S.settings.sleepGoal) : 0,
+    sleep: Math.min(1, sleepHours(dd) / S.settings.sleepGoal),
     water: Math.min(1, dd.water / S.settings.waterGoal),
     diet: Math.min(1, meals / 3),
     ground: dd.ground.length ? 1 : 0,
@@ -102,11 +139,14 @@ function renderToday() {
 
   $('#dayCards').innerHTML = `
   <div class="card" id="card-sleep">${head('sleep')}
+    <p class="muted small">Last night, ending on the morning of this day.</p>
     <div class="two">
-      <label class="field">Hours slept<input type="number" id="sleepHours" min="0" max="24" step="0.5" value="${esc(d.sleep.hours)}" placeholder="${S.settings.sleepGoal}"></label>
-      <label class="field">How was it?<select id="sleepQ">${['', 'Restful', 'Okay', 'Broken', 'Pain woke me', 'Barely slept'].map(q => `<option ${q === d.sleep.quality ? 'selected' : ''} value="${q}">${q || 'Choose…'}</option>`).join('')}</select></label>
+      <label class="field">Went to sleep<input type="time" id="sleepBed" value="${esc(d.sleep.bed)}"></label>
+      <label class="field">Woke up<input type="time" id="sleepWake" value="${esc(d.sleep.wake)}"></label>
     </div>
-    <p class="muted small">Goal: ${S.settings.sleepGoal} hours.</p>
+    ${sleepSummary(d)}
+    <label class="field">How was it?<select id="sleepQ">${['', 'Restful', 'Okay', 'Broken', 'Pain woke me', 'Barely slept'].map(q => `<option ${q === d.sleep.quality ? 'selected' : ''} value="${q}">${q || 'Choose…'}</option>`).join('')}</select></label>
+    ${miniRating()}
   </div>
 
   <div class="card" id="card-water">${head('water')}
@@ -128,7 +168,7 @@ function renderToday() {
     <p class="muted small">Stop anything that increases pain. A pelvic health physio can tailor these for you.</p></div>
 
   <div class="card" id="card-meds">${head('meds')}
-    ${S.meds.length ? `<ul class="checks">${S.meds.map(m => `<li><label><input type="checkbox" data-cat="meds" value="${m.id}" ${d.meds.includes(m.id) ? 'checked' : ''}><div><b>${esc(m.name)}</b><span>${esc([m.dose, m.time].filter(Boolean).join(' · '))}</span></div></label></li>`).join('')}</ul>`
+    ${S.meds.length ? `<ul class="checks">${S.meds.map(m => medRow(m, d)).join('')}</ul>`
       : `<p class="muted">No meds added yet.</p><a class="btn" href="#setup">Add your meds</a>`}
   </div>
 
@@ -139,6 +179,30 @@ function renderToday() {
     <label class="field" style="margin-top:12px">Notes<textarea id="notes" placeholder="Symptoms, cycle day, flares, wins…">${esc(d.notes)}</textarea></label>
   </div>`;
 }
+
+function sleepSummary(d) {
+  const ns = nightScore(d);
+  if (!ns) return `<p class="muted small">Goal: ${esc(S.settings.bedGoal)} – ${esc(S.settings.wakeGoal)} (${fmtDur(Math.round(S.settings.sleepGoal * 60))}).</p>`;
+  return `<div class="night"><b>${fmtDur(Math.round(ns.hrs * 60))}</b>
+    <span>${ns.overlap != null ? `${Math.round(ns.overlap * 100)}% inside your ${esc(S.settings.bedGoal)}–${esc(S.settings.wakeGoal)} window · ` : ''}night score ${Math.round(ns.score * 100)}</span></div>`;
+}
+function miniRating() {
+  const n = S.settings.sleepDays, r = sleepRating(cur, n);
+  if (r.score == null) return '';
+  return `<a class="mini-score" href="#calendar"><span>Sleep rating, last ${n} days</span><b>${Math.round(r.score * 100)}</b><em>${scoreWord(r.score)}</em></a>`;
+}
+function medRow(m, d) {
+  const on = d.meds.includes(m.id), taken = d.medTimes[m.id] || '';
+  let when = '';
+  if (on && taken && m.time) {
+    const diff = toMin(taken) - toMin(m.time);
+    const a = Math.abs(diff);
+    when = a <= 30 ? 'on time' : `${a >= 60 ? fmtDur(a) : a + ' min'} ${diff > 0 ? 'late' : 'early'}`;
+  }
+  return `<li class="med"><label><input type="checkbox" data-cat="meds" value="${m.id}" ${on ? 'checked' : ''}><div><b>${esc(m.name)}</b><span>${esc([m.dose, m.time && 'due ' + m.time].filter(Boolean).join(' · '))}</span></div></label>
+    ${on ? `<div class="taken"><label>Taken at <input type="time" data-medtime="${m.id}" value="${esc(taken)}"></label>${when ? `<span class="${when === 'on time' ? 'ok' : 'off'}">${when}</span>` : ''}</div>` : ''}</li>`;
+}
+const nowHM = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
 
 function updateDay(fn) { const d = day(cur, true); fn(d); save(); }
 $('#dayCards').addEventListener('click', e => {
@@ -154,8 +218,16 @@ $('#dayCards').addEventListener('click', e => {
 });
 $('#dayCards').addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.cat) { updateDay(d => toggle(d[t.dataset.cat], t.value, t.checked)); renderToday(); }
-  else if (t.id === 'sleepHours') { updateDay(d => d.sleep.hours = t.value === '' ? '' : +t.value); renderToday(); }
+  if (t.dataset.cat) {
+    updateDay(d => {
+      toggle(d[t.dataset.cat], t.value, t.checked);
+      // when a med is ticked, stamp the time it was taken (now, or its due time when back-filling a past day)
+      if (t.dataset.cat === 'meds') { if (t.checked && !d.medTimes[t.value]) d.medTimes[t.value] = cur === todayStr() ? nowHM() : (S.meds.find(m => m.id === t.value)?.time || ''); if (!t.checked) delete d.medTimes[t.value]; }
+    });
+    renderToday();
+  }
+  else if (t.dataset.medtime) { updateDay(d => d.medTimes[t.dataset.medtime] = t.value); renderToday(); }
+  else if (t.id === 'sleepBed' || t.id === 'sleepWake') { updateDay(d => d.sleep[t.id === 'sleepBed' ? 'bed' : 'wake'] = t.value); renderToday(); }
   else if (t.id === 'sleepQ') updateDay(d => d.sleep.quality = t.value);
   else if (t.dataset.meal) { updateDay(d => d.diet.meals[t.dataset.meal] = t.value); renderRingsOnly(); }
 });
@@ -167,6 +239,7 @@ $('#nextDay').onclick = () => { if (cur < todayStr()) { cur = addDays(cur, 1); r
 
 /* ───────────────────────── CALENDAR ───────────────────────── */
 function renderCal() {
+  renderSleepScore();
   $('#monthTitle').textContent = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   $('#legend').innerHTML = CATS.map(c => `<span><i class="dot" style="background:${c.color}"></i>${c.label}</span>`).join('') + '<span style="color:var(--coral);font-weight:700">• pain level</span>';
   const first = new Date(month); const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7)); // Monday start
@@ -198,6 +271,45 @@ function renderCal() {
     <div class="stat"><span class="muted small">Most frequent triggers</span><b style="font-size:16px">${topTrig.length ? topTrig.map(([k, v]) => `${esc(k)} ×${v}`).join(', ') : '–'}</b></div>
   </div>`;
 }
+const AX0 = 360, AXLEN = 1200;   // timeline runs 18:00 → 14:00 next day
+const pct = m => Math.max(0, Math.min(100, (m - AX0) / AXLEN * 100));
+function renderSleepScore() {
+  const n = S.settings.sleepDays, r = sleepRating(todayStr(), n), tg = targetSpan();
+  const bar = (label, v, color) => `<div class="stat"><span class="muted small">${label}</span><b>${v == null ? '–' : Math.round(v * 100) + '%'}</b><div class="bar"><i style="width:${(v || 0) * 100}%;background:${color}"></i></div></div>`;
+  const ticks = [18, 21, 0, 3, 6, 9, 12].map(h => `<span style="left:${pct(axis(h * 60) || 1440)}%">${pad(h)}:00</span>`).join('');
+  const rows = r.nights.slice(-31).reverse().map(x => {
+    const sp = x.d && span(x.d.sleep.bed, x.d.sleep.wake);
+    const label = parse(x.s).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+    return `<div class="tl-row"><span class="tl-day">${label}</span><div class="tl-track">
+      ${tg ? `<i class="tl-goal" style="left:${pct(tg.s)}%;width:${pct(tg.e) - pct(tg.s)}%"></i>` : ''}
+      ${sp ? `<i class="tl-sleep" style="left:${pct(sp.s)}%;width:${pct(sp.e) - pct(sp.s)}%"></i>` : ''}
+      </div><span class="tl-sc">${x.sc ? Math.round(x.sc.score * 100) : '–'}</span></div>`;
+  }).join('');
+  $('#sleepScore').innerHTML = `
+    <div class="ss-head">
+      <div><h2><span class="dot" style="background:var(--sleep)"></span>Sleep rating</h2>
+        <p class="muted small">Over the last <b>${n}</b> days. Half is <b>timing</b> (how much of your ${esc(S.settings.bedGoal)}–${esc(S.settings.wakeGoal)} window you were asleep for), half is <b>duration</b> (hours slept against your ${fmtDur(Math.round(S.settings.sleepGoal * 60))} goal).</p></div>
+      <div class="ss-big">${r.score == null ? '<b>–</b><em>No nights logged</em>' : `<b>${Math.round(r.score * 100)}</b><em>${scoreWord(r.score)} · out of 100</em>`}</div>
+    </div>
+    <div class="pill-set" role="group" aria-label="Days to rate">
+      ${[3, 7, 14, 30].map(k => `<button class="pill" data-sdays="${k}" aria-pressed="${n === k}">${k} days</button>`).join('')}
+      <label class="custom-days">Custom <input type="number" id="sleepDays" min="1" max="365" value="${n}" aria-label="Number of days"> days</label>
+    </div>
+    <div class="stats" style="margin-top:14px">
+      ${bar('Timing overlap', r.overlap, 'var(--sleep)')}
+      ${bar('Duration vs goal', r.duration, 'var(--water)')}
+      <div class="stat"><span class="muted small">Average sleep</span><b>${r.hrs ? fmtDur(Math.round(r.hrs * 60)) : '–'}</b></div>
+      <div class="stat"><span class="muted small">Nights logged</span><b>${r.logged}<span class="muted small"> / ${n}</span></b></div>
+    </div>
+    <div class="timeline">
+      <div class="tl-row tl-axis"><span class="tl-day"></span><div class="tl-track">${ticks}</div><span class="tl-sc">Score</span></div>
+      ${rows}
+      <p class="muted small"><i class="key goal"></i> your target window <i class="key sleep"></i> when you slept${n > 31 ? ' · showing the latest 31 nights' : ''}</p>
+    </div>`;
+}
+$('#sleepScore').addEventListener('click', e => { const b = e.target.closest('[data-sdays]'); if (b) { S.settings.sleepDays = +b.dataset.sdays; save(); renderSleepScore(); } });
+$('#sleepScore').addEventListener('change', e => { if (e.target.id === 'sleepDays') { S.settings.sleepDays = Math.max(1, Math.min(365, Math.round(+e.target.value) || 7)); save(); renderSleepScore(); } });
+
 $('#cal').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; cur = b.dataset.day; location.hash = 'today'; });
 $('#prevMonth').onclick = () => { month.setMonth(month.getMonth() - 1); renderCal(); };
 $('#nextMonth').onclick = () => { month.setMonth(month.getMonth() + 1); renderCal(); };
@@ -307,12 +419,18 @@ function downloadIcs(r, url, emails, body) {
 
 /* ───────────────────────── SETUP ───────────────────────── */
 function renderSetup() {
-  $('#sleepGoal').value = S.settings.sleepGoal;
+  $('#bedGoal').value = S.settings.bedGoal;
+  $('#wakeGoal').value = S.settings.wakeGoal;
+  $('#goalHours').textContent = `That's a ${fmtDur(Math.round(S.settings.sleepGoal * 60))} sleep goal. Your sleep rating measures how well your nights line up with this window.`;
   $('#waterGoal').value = S.settings.waterGoal;
   $('#myName').value = S.settings.myName;
   $('#medList').innerHTML = S.meds.map(m => `<li><span><b>${esc(m.name)}</b> <span class="muted small">${esc([m.dose, m.time].filter(Boolean).join(' · '))}</span></span><button class="btn danger" data-delmed="${m.id}">Remove</button></li>`).join('') || '<li class="muted">No meds yet</li>';
 }
-$('#sleepGoal').onchange = e => { S.settings.sleepGoal = +e.target.value || 8; save(); };
+function setWindow() {
+  S.settings.bedGoal = $('#bedGoal').value || '23:00'; S.settings.wakeGoal = $('#wakeGoal').value || '07:00';
+  S.settings.sleepGoal = targetSpan().mins / 60; save(); renderSetup();
+}
+$('#bedGoal').onchange = setWindow; $('#wakeGoal').onchange = setWindow;
 $('#waterGoal').onchange = e => { S.settings.waterGoal = +e.target.value || 8; save(); };
 $('#myName').onchange = e => { S.settings.myName = e.target.value.trim(); save(); };
 $('#medForm').addEventListener('submit', e => {

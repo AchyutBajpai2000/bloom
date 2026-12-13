@@ -13,12 +13,17 @@ A small, installable web app for people living with endometriosis.
   3. shows a sheet with more ways to invite: email all, text all, WhatsApp, share sheet, copy, and a calendar invite (.ics)
 
 **Today (daily tracker)**
-- Sleep: hours and quality, against your goal
+- Sleep: when you went to sleep and woke up (hours are worked out for you), plus how it felt
+- Sleep rating out of 100 over the last *X* days. You pick X: 3, 7, 14, 30 or any number. Each night's score is:
+  - **50% timing**: how much of your target sleep window (set in Setup, e.g. 23:00–07:00) you were actually asleep for
+  - **50% duration**: hours slept against your goal, which is the length of that window
+
+  The rating averages the nights you logged in that period. A timeline shows each night against your target window.
 - Water: tap glasses, against your goal
 - Diet: meals, possible trigger foods, anti-inflammatory foods
 - Grounding exercises: a checklist with short how-tos
 - Pelvic floor relief exercises: a checklist with short how-tos
-- Meds: your own list, ticked off each day
+- Meds: your own list with due times. When you tick one off, Bloom records the time you took it, which you can edit, and shows whether it was on time or how early or late
 - Pain level (0–10) and notes
 
 **Calendar**
@@ -26,7 +31,7 @@ A small, installable web app for people living with endometriosis.
 - Tap any past day to view or edit it
 - Monthly summary: days each goal was met, average pain, most frequent trigger foods
 
-**Setup**: goals, your name for invites, the med list, and backup export and import.
+**Setup**: target bedtime and wake-up time, water goal, your name for invites, the med list, and backup export and import.
 
 ## Running it
 

@@ -52,6 +52,7 @@
       <div><h1 id="monthTitle"></h1><p class="muted">Tap a day to see or edit it.</p></div>
       <button class="icon-btn" id="nextMonth" aria-label="Next month">›</button>
     </div>
+    <div class="card sleep-score" id="sleepScore"></div>
     <div class="legend" id="legend"></div>
     <div class="cal" id="cal"></div>
     <div class="card" id="monthStats"></div>
@@ -75,7 +76,11 @@
     <div class="grid">
       <div class="card">
         <h2>Daily goals</h2>
-        <label class="field">Sleep goal (hours)<input type="number" id="sleepGoal" min="4" max="12" step="0.5"></label>
+        <div class="two">
+          <label class="field">Target bedtime<input type="time" id="bedGoal"></label>
+          <label class="field">Target wake-up<input type="time" id="wakeGoal"></label>
+        </div>
+        <p class="muted small" id="goalHours"></p>
         <label class="field">Water goal (glasses)<input type="number" id="waterGoal" min="1" max="20"></label>
         <label class="field">Your name (used in invites)<input type="text" id="myName" placeholder="e.g. Priya"></label>
       </div>
